@@ -96,6 +96,12 @@ root.Position = UDim2.fromScale(0.5, 0.5)
 root.Size = UDim2.fromOffset(390, 500)
 root.BackgroundColor3 = COLORS.background
 root.Parent = screen
+
+-- Allow the player window to be dragged around the screen.
+local dragDetector = Instance.new("UIDragDetector")
+dragDetector.Name = "WindowDragDetector"
+dragDetector.Parent = root
+
 corner(root, 18)
 stroke(root, COLORS.border)
 
