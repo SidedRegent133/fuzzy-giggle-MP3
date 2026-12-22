@@ -98,30 +98,41 @@ root.Size = UDim2.fromOffset(390, 500)
 root.BackgroundColor3 = COLORS.background
 root.Parent = screen
 
--- Drag the player using its top header area.
--- A dedicated handle avoids relying on clicks bubbling from child GUI objects.
-local dragHandle = Instance.new("TextButton")
-dragHandle.Name = "DragHandle"
-dragHandle.BackgroundTransparency = 1
-dragHandle.BorderSizePixel = 0
-dragHandle.Text = ""
-dragHandle.AutoButtonColor = false
-dragHandle.Active = true
-dragHandle.Position = UDim2.fromOffset(0, 0)
-dragHandle.Size = UDim2.new(1, 0, 0, 84)
-dragHandle.ZIndex = 20
-dragHandle.Parent = root
-
+-- Drag using the top header area. Read input globally so child labels do not swallow it.
 local dragging = false
 local dragStart = nil
-local startPosition = nil
+local dragStartPosition = nil
+local activeTouch = nil
+local DRAG_HEADER_HEIGHT = 84
 
-dragHandle.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPosition = root.Position
+local function isInsideDragHeader(point)
+    local topLeft = root.AbsolutePosition
+    local size = root.AbsoluteSize
+    return point.X >= topLeft.X
+        and point.X <= topLeft.X + size.X
+        and point.Y >= topLeft.Y
+        and point.Y <= topLeft.Y + DRAG_HEADER_HEIGHT
+end
+
+UserInputService.InputBegan:Connect(function(input)
+    local inputType = input.UserInputType
+
+    if inputType == Enum.UserInputType.MouseButton1 then
+        local point = Vector2.new(input.Position.X, input.Position.Y)
+        if isInsideDragHeader(point) then
+            dragging = true
+            activeTouch = nil
+            dragStart = point
+            dragStartPosition = root.Position
+        end
+    elseif inputType == Enum.UserInputType.Touch then
+        local point = Vector2.new(input.Position.X, input.Position.Y)
+        if isInsideDragHeader(point) then
+            dragging = true
+            activeTouch = input
+            dragStart = point
+            dragStartPosition = root.Position
+        end
     end
 end)
 
@@ -130,20 +141,25 @@ UserInputService.InputChanged:Connect(function(input)
         return
     end
 
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-        local delta = input.Position - dragStart
+    local inputType = input.UserInputType
+    local isMouseMove = inputType == Enum.UserInputType.MouseMovement and activeTouch == nil
+    local isActiveTouch = inputType == Enum.UserInputType.Touch and input == activeTouch
+
+    if isMouseMove or isActiveTouch then
+        local point = Vector2.new(input.Position.X, input.Position.Y)
+        local delta = point - dragStart
         root.Position = UDim2.new(
-            startPosition.X.Scale, startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+            dragStartPosition.X.Scale, dragStartPosition.X.Offset + delta.X,
+            dragStartPosition.Y.Scale, dragStartPosition.Y.Offset + delta.Y
         )
     end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
+        or (activeTouch and input == activeTouch) then
         dragging = false
+        activeTouch = nil
     end
 end)
 
@@ -261,28 +277,50 @@ local function resolveTrackAsset(track)
         return "rbxassetid://" .. track.assetId
     end
 
-    -- Optional executor-local asset bridge. GitHub MP3s cannot be used as SoundId URLs.
-    local canWrite = type(writefile) == "function"
-    local canLoad = type(getcustomasset) == "function" or type(getsynasset) == "function"
-    if not (canWrite and canLoad and type(game.HttpGet) == "function") then
-        return nil, "This environment has no local-asset bridge (writefile + getcustomasset/getsynasset)."
-    end
-
     local filename = "repository_music_" .. track.id .. ".mp3"
+
     local ok, result = pcall(function()
-        if type(isfile) ~= "function" or not isfile(filename) then
-            local bytes = game:HttpGet(track.url)
-            assert(type(bytes) == "string" and #bytes > 0, "MP3 download was empty")
-            writefile(filename, bytes)
+        -- Reuse a previously downloaded file where the executor exposes the custom-asset API.
+        if type(isfile) == "function" and isfile(filename)
+            and type(getcustomasset) == "function" then
+            local cachedAsset = getcustomasset(filename)
+            if type(cachedAsset) == "string" and cachedAsset ~= "" then
+                return cachedAsset
+            end
         end
-        if type(getcustomasset) == "function" then
+
+        -- Madium documents httpget() as its HTTP download function.
+        local bytes
+        if type(httpget) == "function" then
+            bytes = httpget(track.url)
+        elseif type(game.HttpGet) == "function" then
+            bytes = game:HttpGet(track.url)
+        else
+            error("Madium HTTP download function was not found (httpget).")
+        end
+
+        assert(type(bytes) == "string" and #bytes > 0, "MP3 download returned no data")
+
+        -- Preferred Madium API: writes the file and returns a Roblox content URL.
+        if type(writecustomasset) == "function" then
+            local contentId = writecustomasset(filename, bytes)
+            assert(type(contentId) == "string" and contentId ~= "", "writecustomasset returned no content ID")
+            return contentId
+        end
+
+        -- Fallback for environments exposing the two separate filesystem functions.
+        if type(writefile) == "function" and type(getcustomasset) == "function" then
+            writefile(filename, bytes)
             return getcustomasset(filename)
         end
-        return getsynasset(filename)
+
+        error("Madium custom-asset functions were not found (writecustomasset or writefile + getcustomasset).")
     end)
+
     if not ok then
-        return nil, "MP3 download/local asset failed: " .. tostring(result)
+        return nil, "MP3 load failed: " .. tostring(result)
     end
+
     return result
 end
 
