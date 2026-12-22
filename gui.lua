@@ -98,41 +98,52 @@ root.Size = UDim2.fromOffset(390, 500)
 root.BackgroundColor3 = COLORS.background
 root.Parent = screen
 
--- Drag support for executor environments that do not implement UIDragDetector.
-root.Active = true
+-- Drag the player using its top header area.
+-- A dedicated handle avoids relying on clicks bubbling from child GUI objects.
+local dragHandle = Instance.new("TextButton")
+dragHandle.Name = "DragHandle"
+dragHandle.BackgroundTransparency = 1
+dragHandle.BorderSizePixel = 0
+dragHandle.Text = ""
+dragHandle.AutoButtonColor = false
+dragHandle.Active = true
+dragHandle.Position = UDim2.fromOffset(0, 0)
+dragHandle.Size = UDim2.new(1, 0, 0, 84)
+dragHandle.ZIndex = 20
+dragHandle.Parent = root
+
 local dragging = false
-local dragInput = nil
 local dragStart = nil
 local startPosition = nil
 
-root.InputBegan:Connect(function(input)
+dragHandle.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
         startPosition = root.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-            end
-        end)
-    end
-end)
-
-root.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement
-        or input.UserInputType == Enum.UserInputType.Touch then
-        dragInput = input
     end
 end)
 
 UserInputService.InputChanged:Connect(function(input)
-    if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+    if not dragging then
+        return
+    end
+
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
         local delta = input.Position - dragStart
         root.Position = UDim2.new(
             startPosition.X.Scale, startPosition.X.Offset + delta.X,
             startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
         )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
     end
 end)
 
