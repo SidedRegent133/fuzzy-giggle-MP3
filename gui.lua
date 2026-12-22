@@ -1,422 +1,368 @@
---!strict
--- gui.lua
--- Standalone GUI LocalScript payload. Configure Roblox audio asset IDs below.
+-- Repository Music Player - WindUI edition
+-- WindUI docs: https://footagesus.github.io/treehub-web/docs/windui
+-- Audio files are downloaded from this repository and exposed as local assets by Madium.
 
-local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
+local function fetchText(url)
+    if type(httpget) == "function" then
+        return httpget(url)
+    end
+    return game:HttpGet(url)
+end
 
-local player = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-local Loader = {
-    Tracks = {
-        { id = "loverboy", title = "Loverboy", artist = "From repository", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Loverboy.mp3" },
-        { id = "luo-lei-douyin-remix", title = "Luo Lei (Douyin Remix) - DJ XS", artist = "From repository", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Luo%20Lei%20(Douyin%20Remix)%20-%20DJ%20XS%20How%20It%20Feels%20To%20Cook%20A%20Yummy%20Meal%20As%20A%20Boy(1).mp3" },
-        { id = "pufferfish-harpoon", title = "Pufferfish Harpoon", artist = "TMZXZ", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Pufferfish%20Harpoon%20by%20TMZXZ%20Fisch.mp3" },
-        { id = "trndsttr-lucian-remix", title = "TRNDSTTR (Lucian Remix) [Best Part Only]", artist = "Black Coast", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/SEAN%20O%27PRY%20MEME%20Black%20Coast%20-%20TRNDSTTR%20(Lucian%20Remix)%20%5BBEST%20PART%20ONLY%5D(1).mp3" },
+-- Load a pinned WindUI release for reproducible behavior.
+local windUISource = fetchText(
+    "https://github.com/Footagesus/WindUI/releases/download/1.6.66/main.lua"
+)
+assert(type(windUISource) == "string" and #windUISource > 0, "WindUI download was empty")
+
+local windUIChunk, windUICompileError = loadstring(windUISource)
+assert(windUIChunk, "WindUI compilation failed: " .. tostring(windUICompileError))
+
+local WindUI = windUIChunk()
+assert(WindUI, "WindUI failed to initialize")
+
+local tracks = {
+    {
+        id = "loverboy",
+        title = "Loverboy",
+        artist = "From repository",
+        url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Loverboy.mp3",
+    },
+    {
+        id = "luo-lei-douyin-remix",
+        title = "Luo Lei (Douyin Remix) - DJ XS",
+        artist = "From repository",
+        url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Luo%20Lei%20(Douyin%20Remix)%20-%20DJ%20XS%20How%20It%20Feels%20To%20Cook%20A%20Yummy%20Meal%20As%20A%20Boy(1).mp3",
+    },
+    {
+        id = "pufferfish-harpoon",
+        title = "Pufferfish Harpoon",
+        artist = "TMZXZ",
+        url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Pufferfish%20Harpoon%20by%20TMZXZ%20Fisch.mp3",
+    },
+    {
+        id = "trndsttr-lucian-remix",
+        title = "TRNDSTTR (Lucian Remix) [Best Part Only]",
+        artist = "Black Coast",
+        url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/SEAN%20O%27PRY%20MEME%20Black%20Coast%20-%20TRNDSTTR%20(Lucian%20Remix)%20%5BBEST%20PART%20ONLY%5D(1).mp3",
     },
 }
-function Loader.GetTrack(index)
-    return Loader.Tracks[index]
-end
 
+local Window = WindUI:CreateWindow({
+    Title = "Repository Music",
+    Icon = "music",
+    Author = "Fuzzy Giggle MP3",
+    Folder = "FuzzyGiggleMusic",
+    Size = UDim2.fromOffset(590, 500),
+    MinSize = Vector2.new(500, 420),
+    Theme = "Dark",
+    Transparent = true,
+    Resizable = true,
+    SideBarWidth = 175,
+    ScrollBarEnabled = true,
+})
 
-local oldGui = playerGui:FindFirstChild("RepositoryMusicPlayer")
-if oldGui then
-    oldGui:Destroy()
-end
+local PlayerTab = Window:Tab({
+    Title = "Player",
+    Icon = "music-2",
+})
 
-local COLORS = {
-    background = Color3.fromRGB(18, 19, 23),
-    panel = Color3.fromRGB(29, 31, 37),
-    panel2 = Color3.fromRGB(39, 42, 49),
-    text = Color3.fromRGB(245, 246, 248),
-    muted = Color3.fromRGB(155, 160, 171),
-    accent = Color3.fromRGB(180, 190, 255),
-    border = Color3.fromRGB(58, 61, 70),
-}
+local LibraryTab = Window:Tab({
+    Title = "Library",
+    Icon = "list-music",
+})
 
-local function corner(parent, radius)
-    local item = Instance.new("UICorner")
-    item.CornerRadius = UDim.new(0, radius or 12)
-    item.Parent = parent
-    return item
-end
+local currentTrackInfo = PlayerTab:Paragraph({
+    Title = "Choose a track",
+    Desc = "Your GitHub-hosted playlist",
+    Image = "disc-3",
+    ImageSize = 22,
+})
 
-local function stroke(parent, color, transparency)
-    local item = Instance.new("UIStroke")
-    item.Color = color or COLORS.border
-    item.Transparency = transparency or 0
-    item.Thickness = 1
-    item.Parent = parent
-    return item
-end
+local statusInfo = PlayerTab:Paragraph({
+    Title = "Status",
+    Desc = "Ready",
+    Image = "radio",
+    ImageSize = 20,
+})
 
-local function makeLabel(parent, text, size, color, font)
-    local item = Instance.new("TextLabel")
-    item.BackgroundTransparency = 1
-    item.Text = text
-    item.TextColor3 = color or COLORS.text
-    item.TextSize = size or 14
-    item.Font = font or Enum.Font.Gotham
-    item.TextXAlignment = Enum.TextXAlignment.Left
-    item.Parent = parent
-    return item
-end
-
-local function makeButton(parent, text, width, height)
-    local item = Instance.new("TextButton")
-    item.Size = UDim2.fromOffset(width, height)
-    item.BackgroundColor3 = COLORS.panel2
-    item.Text = text
-    item.TextColor3 = COLORS.text
-    item.TextSize = 15
-    item.Font = Enum.Font.GothamMedium
-    item.AutoButtonColor = false
-    item.Parent = parent
-    corner(item, 10)
-    item.MouseEnter:Connect(function()
-        TweenService:Create(item, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.border}):Play()
-    end)
-    item.MouseLeave:Connect(function()
-        TweenService:Create(item, TweenInfo.new(0.12), {BackgroundColor3 = COLORS.panel2}):Play()
-    end)
-    return item
-end
-
-local screen = Instance.new("ScreenGui")
-screen.Name = "RepositoryMusicPlayer"
-screen.ResetOnSpawn = false
-screen.IgnoreGuiInset = false
-screen.Parent = playerGui
-
-local root = Instance.new("Frame")
-root.Name = "Window"
-root.AnchorPoint = Vector2.new(0.5, 0.5)
-root.Position = UDim2.fromScale(0.5, 0.5)
-root.Size = UDim2.fromOffset(390, 500)
-root.BackgroundColor3 = COLORS.background
-root.Parent = screen
-
--- Drag using the top header area. Read input globally so child labels do not swallow it.
-local dragging = false
-local dragStart = nil
-local dragStartPosition = nil
-local activeTouch = nil
-local DRAG_HEADER_HEIGHT = 84
-
-local function isInsideDragHeader(point)
-    local topLeft = root.AbsolutePosition
-    local size = root.AbsoluteSize
-    return point.X >= topLeft.X
-        and point.X <= topLeft.X + size.X
-        and point.Y >= topLeft.Y
-        and point.Y <= topLeft.Y + DRAG_HEADER_HEIGHT
-end
-
-UserInputService.InputBegan:Connect(function(input)
-    local inputType = input.UserInputType
-
-    if inputType == Enum.UserInputType.MouseButton1 then
-        local point = Vector2.new(input.Position.X, input.Position.Y)
-        if isInsideDragHeader(point) then
-            dragging = true
-            activeTouch = nil
-            dragStart = point
-            dragStartPosition = root.Position
-        end
-    elseif inputType == Enum.UserInputType.Touch then
-        local point = Vector2.new(input.Position.X, input.Position.Y)
-        if isInsideDragHeader(point) then
-            dragging = true
-            activeTouch = input
-            dragStart = point
-            dragStartPosition = root.Position
-        end
-    end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-    if not dragging then
-        return
-    end
-
-    local inputType = input.UserInputType
-    local isMouseMove = inputType == Enum.UserInputType.MouseMovement and activeTouch == nil
-    local isActiveTouch = inputType == Enum.UserInputType.Touch and input == activeTouch
-
-    if isMouseMove or isActiveTouch then
-        local point = Vector2.new(input.Position.X, input.Position.Y)
-        local delta = point - dragStart
-        root.Position = UDim2.new(
-            dragStartPosition.X.Scale, dragStartPosition.X.Offset + delta.X,
-            dragStartPosition.Y.Scale, dragStartPosition.Y.Offset + delta.Y
-        )
-    end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-        or (activeTouch and input == activeTouch) then
-        dragging = false
-        activeTouch = nil
-    end
-end)
-
-corner(root, 18)
-stroke(root, COLORS.border)
-
-local padding = Instance.new("UIPadding")
-padding.PaddingTop = UDim.new(0, 18)
-padding.PaddingBottom = UDim.new(0, 16)
-padding.PaddingLeft = UDim.new(0, 18)
-padding.PaddingRight = UDim.new(0, 18)
-padding.Parent = root
-
-local header = makeLabel(root, "NOW PLAYING", 11, COLORS.muted, Enum.Font.GothamBold)
-header.Size = UDim2.new(1, 0, 0, 18)
-
-local title = makeLabel(root, "Choose a track", 21, COLORS.text, Enum.Font.GothamBold)
-title.Position = UDim2.fromOffset(0, 27)
-title.Size = UDim2.new(1, 0, 0, 30)
-title.TextTruncate = Enum.TextTruncate.AtEnd
-
-local artist = makeLabel(root, "Repository music player", 13, COLORS.muted)
-artist.Position = UDim2.fromOffset(0, 59)
-artist.Size = UDim2.new(1, 0, 0, 20)
-
-local art = Instance.new("Frame")
-art.Position = UDim2.fromOffset(0, 91)
-art.Size = UDim2.new(1, 0, 0, 112)
-art.BackgroundColor3 = COLORS.panel
-art.Parent = root
-corner(art, 14)
-local artIcon = makeLabel(art, "♫", 48, COLORS.accent, Enum.Font.GothamBold)
-artIcon.Size = UDim2.fromScale(1, 1)
-artIcon.TextXAlignment = Enum.TextXAlignment.Center
-
-local status = makeLabel(root, "Ready • configure audio IDs in loader.lua", 11, COLORS.muted)
-status.Position = UDim2.fromOffset(0, 211)
-status.Size = UDim2.new(1, 0, 0, 18)
-status.TextTruncate = Enum.TextTruncate.AtEnd
-
-local controls = Instance.new("Frame")
-controls.BackgroundTransparency = 1
-controls.Position = UDim2.fromOffset(0, 237)
-controls.Size = UDim2.new(1, 0, 0, 42)
-controls.Parent = root
-
-local controlLayout = Instance.new("UIListLayout")
-controlLayout.FillDirection = Enum.FillDirection.Horizontal
-controlLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-controlLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-controlLayout.Padding = UDim.new(0, 12)
-controlLayout.Parent = controls
-
-local previousButton = makeButton(controls, "PREV", 70, 38)
-local playButton = makeButton(controls, "PLAY", 104, 42)
-playButton.BackgroundColor3 = COLORS.accent
-playButton.TextColor3 = Color3.fromRGB(24, 26, 34)
-local nextButton = makeButton(controls, "NEXT", 70, 38)
-
-local playlistTitle = makeLabel(root, "PLAYLIST", 11, COLORS.muted, Enum.Font.GothamBold)
-playlistTitle.Position = UDim2.fromOffset(0, 294)
-playlistTitle.Size = UDim2.new(1, 0, 0, 18)
-
-local list = Instance.new("ScrollingFrame")
-list.Name = "TrackList"
-list.Position = UDim2.fromOffset(0, 319)
-list.Size = UDim2.new(1, 0, 1, -319)
-list.BackgroundTransparency = 1
-list.BorderSizePixel = 0
-list.ScrollBarThickness = 3
-list.ScrollBarImageColor3 = COLORS.muted
-list.CanvasSize = UDim2.new()
-list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-list.Parent = root
-
-local listLayout = Instance.new("UIListLayout")
-listLayout.Padding = UDim.new(0, 7)
-listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-listLayout.Parent = list
-
+local SoundService = game:GetService("SoundService")
 local sound = Instance.new("Sound")
-sound.Name = "RepositoryMusicSound"
+sound.Name = "FuzzyGiggleRepositoryPlayer"
 sound.Volume = 0.5
 sound.Looped = false
-sound.Parent = screen
+sound.Parent = SoundService
 
 local currentIndex = 1
+local currentAssetTrackId = nil
 local isPlaying = false
-local trackButtons = {}
+local isPaused = false
+local cachedAssets = {}
+local playButton
 
-local function formatTime(seconds)
-    seconds = math.max(0, math.floor(seconds or 0))
-    return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+local function setStatus(message)
+    statusInfo:SetDesc(tostring(message))
 end
 
-local function updateSelection()
-    for index, button in ipairs(trackButtons) do
-        button.BackgroundColor3 = (index == currentIndex) and COLORS.panel2 or COLORS.panel
-    end
+local function getCurrentTrack()
+    return tracks[currentIndex]
 end
 
-local function showTrack(index)
-    currentIndex = math.clamp(index, 1, #Loader.Tracks)
-    local track = Loader.GetTrack(currentIndex)
-    title.Text = track.title
-    artist.Text = track.artist or "Unknown artist"
-    updateSelection()
+local function updateTrackInfo()
+    local track = getCurrentTrack()
+    currentTrackInfo:SetTitle(track.title)
+    currentTrackInfo:SetDesc(track.artist)
 end
 
-local function resolveTrackAsset(track)
-    if track.assetId and track.assetId ~= "" then
-        if string.find(track.assetId, "rbxassetid://", 1, true) then
-            return track.assetId
-        end
-        return "rbxassetid://" .. track.assetId
+local function getTrackAsset(track)
+    if cachedAssets[track.id] then
+        return cachedAssets[track.id]
     end
 
-    local filename = "repository_music_" .. track.id .. ".mp3"
+    local filename = "FuzzyGiggle_" .. track.id .. ".mp3"
 
-    local ok, result = pcall(function()
-        -- Reuse a previously downloaded file where the executor exposes the custom-asset API.
-        if type(isfile) == "function" and isfile(filename)
-            and type(getcustomasset) == "function" then
-            local cachedAsset = getcustomasset(filename)
-            if type(cachedAsset) == "string" and cachedAsset ~= "" then
-                return cachedAsset
-            end
+    -- Madium can expose an existing workspace file as an audio content URL.
+    if type(isfile) == "function" and isfile(filename)
+        and type(getcustomasset) == "function" then
+        local cacheOK, cachedId = pcall(getcustomasset, filename)
+        if cacheOK and type(cachedId) == "string" and cachedId ~= "" then
+            cachedAssets[track.id] = cachedId
+            return cachedId
         end
+    end
 
-        -- Madium documents httpget() as its HTTP download function.
-        local bytes
-        if type(httpget) == "function" then
-            bytes = httpget(track.url)
-        elseif type(game.HttpGet) == "function" then
-            bytes = game:HttpGet(track.url)
-        else
-            error("Madium HTTP download function was not found (httpget).")
-        end
+    setStatus("Downloading " .. track.title .. " from GitHub...")
 
-        assert(type(bytes) == "string" and #bytes > 0, "MP3 download returned no data")
+    local downloadOK, bytes = pcall(function()
+        return fetchText(track.url)
+    end)
 
-        -- Preferred Madium API: writes the file and returns a Roblox content URL.
+    if not downloadOK then
+        return nil, "Download failed: " .. tostring(bytes)
+    end
+
+    if type(bytes) ~= "string" or #bytes == 0 then
+        return nil, "GitHub returned an empty MP3 file."
+    end
+
+    local assetOK, contentId = pcall(function()
+        -- Madium's writecustomasset writes the bytes and returns a usable content ID.
         if type(writecustomasset) == "function" then
-            local contentId = writecustomasset(filename, bytes)
-            assert(type(contentId) == "string" and contentId ~= "", "writecustomasset returned no content ID")
-            return contentId
+            return writecustomasset(filename, bytes)
         end
 
-        -- Fallback for environments exposing the two separate filesystem functions.
+        -- Fallback for environments exposing the split filesystem functions.
         if type(writefile) == "function" and type(getcustomasset) == "function" then
             writefile(filename, bytes)
             return getcustomasset(filename)
         end
 
-        error("Madium custom-asset functions were not found (writecustomasset or writefile + getcustomasset).")
+        error("This Madium build does not expose writecustomasset or writefile + getcustomasset.")
     end)
 
-    if not ok then
-        return nil, "MP3 load failed: " .. tostring(result)
+    if not assetOK then
+        return nil, "Local audio asset creation failed: " .. tostring(contentId)
     end
 
-    return result
+    if type(contentId) ~= "string" or contentId == "" then
+        return nil, "The local asset function did not return an audio content ID."
+    end
+
+    cachedAssets[track.id] = contentId
+    return contentId
+end
+
+local function stopPlayback()
+    pcall(function()
+        sound:Stop()
+    end)
+    isPlaying = false
+    isPaused = false
+    currentAssetTrackId = nil
+    if playButton then
+        playButton:SetTitle("Play")
+    end
 end
 
 local function playCurrent()
-    local track = Loader.GetTrack(currentIndex)
-    local assetId, assetError = resolveTrackAsset(track)
+    local track = getCurrentTrack()
 
-    if not assetId then
-        isPlaying = false
-        playButton.Text = "PLAY"
-        status.Text = tostring(assetError or "Track asset unavailable")
+    if isPaused and currentAssetTrackId == track.id and sound.SoundId ~= "" then
+        local resumeOK, resumeError = pcall(function()
+            sound:Resume()
+        end)
+
+        if resumeOK then
+            isPlaying = true
+            isPaused = false
+            playButton:SetTitle("Pause")
+            setStatus("Playing • " .. track.title)
+        else
+            setStatus("Resume failed: " .. tostring(resumeError))
+        end
         return
     end
 
-    if sound.SoundId ~= assetId then
-        sound:Stop()
-        sound.SoundId = assetId
+    setStatus("Preparing " .. track.title .. "...")
+
+    local assetId, assetError = getTrackAsset(track)
+    if not assetId then
+        isPlaying = false
+        isPaused = false
+        playButton:SetTitle("Play")
+        setStatus(assetError or "Could not load this MP3.")
+        warn("[FuzzyGiggleMusic] " .. tostring(assetError))
+        return
     end
 
-    local success, message = pcall(function()
+    local playOK, playError = pcall(function()
+        sound:Stop()
+        sound.SoundId = assetId
+        sound.TimePosition = 0
         sound:Play()
     end)
 
-    if success then
-        isPlaying = true
-        playButton.Text = "PAUSE"
-        status.Text = "Playing • " .. track.title
-    else
+    if not playOK then
         isPlaying = false
-        playButton.Text = "PLAY"
-        status.Text = "Could not play this asset. Check its permissions."
-        warn("[MusicPlayer] Playback failed:", message)
+        isPaused = false
+        playButton:SetTitle("Play")
+        setStatus("Playback failed: " .. tostring(playError))
+        warn("[FuzzyGiggleMusic] Playback failed: " .. tostring(playError))
+        return
+    end
+
+    currentAssetTrackId = track.id
+    isPlaying = true
+    isPaused = false
+    playButton:SetTitle("Pause")
+    setStatus("Loading audio • " .. track.title)
+end
+
+local function selectTrack(index, shouldPlay)
+    currentIndex = ((index - 1) % #tracks) + 1
+    updateTrackInfo()
+
+    if shouldPlay then
+        playCurrent()
+    else
+        stopPlayback()
+        setStatus("Selected • " .. getCurrentTrack().title)
     end
 end
 
-local function selectAndPlay(index)
-    showTrack(index)
-    playCurrent()
-end
+playButton = PlayerTab:Button({
+    Title = "Play",
+    Icon = "play",
+    Callback = function()
+        if isPlaying then
+            local pauseOK, pauseError = pcall(function()
+                sound:Pause()
+            end)
 
-for index, track in ipairs(Loader.Tracks) do
-    local button = Instance.new("TextButton")
-    button.Name = "Track_" .. track.id
-    button.Size = UDim2.new(1, 0, 0, 42)
-    button.BackgroundColor3 = COLORS.panel
-    button.Text = ""
-    button.AutoButtonColor = false
-    button.LayoutOrder = index
-    button.Parent = list
-    corner(button, 10)
-
-    local trackName = makeLabel(button, track.title, 12, COLORS.text, Enum.Font.GothamMedium)
-    trackName.Position = UDim2.fromOffset(12, 0)
-    trackName.Size = UDim2.new(1, -24, 1, 0)
-    trackName.TextTruncate = Enum.TextTruncate.AtEnd
-
-    button.Activated:Connect(function()
-        selectAndPlay(index)
-    end)
-    table.insert(trackButtons, button)
-end
-
-playButton.Activated:Connect(function()
-    if isPlaying then
-        sound:Pause()
-        isPlaying = false
-        playButton.Text = "PLAY"
-        status.Text = "Paused"
-    else
-        if sound.SoundId ~= "" and sound.TimePosition > 0 then
-            sound:Resume()
-            isPlaying = true
-            playButton.Text = "PAUSE"
-            status.Text = "Playing • " .. Loader.GetTrack(currentIndex).title
+            if pauseOK then
+                isPlaying = false
+                isPaused = true
+                playButton:SetTitle("Play")
+                setStatus("Paused • " .. getCurrentTrack().title)
+            else
+                setStatus("Pause failed: " .. tostring(pauseError))
+            end
         else
             playCurrent()
         end
+    end,
+})
+
+PlayerTab:Button({
+    Title = "Previous track",
+    Icon = "skip-back",
+    Callback = function()
+        selectTrack(currentIndex - 1, true)
+    end,
+})
+
+PlayerTab:Button({
+    Title = "Next track",
+    Icon = "skip-forward",
+    Callback = function()
+        selectTrack(currentIndex + 1, true)
+    end,
+})
+
+local trackNames = {}
+local trackIndexByName = {}
+
+for index, track in ipairs(tracks) do
+    trackNames[index] = track.title
+    trackIndexByName[track.title] = index
+end
+
+PlayerTab:Dropdown({
+    Title = "Select track",
+    Values = trackNames,
+    Value = trackNames[1],
+    SearchBarEnabled = true,
+    Callback = function(selected)
+        local index = trackIndexByName[selected]
+        if index then
+            selectTrack(index, false)
+        end
+    end,
+})
+
+PlayerTab:Slider({
+    Title = "Volume",
+    Desc = "Adjust playback volume",
+    Value = {
+        Min = 0,
+        Max = 100,
+        Default = 50,
+    },
+    Step = 5,
+    Callback = function(value)
+        sound.Volume = math.clamp(value / 100, 0, 1)
+    end,
+})
+
+LibraryTab:Paragraph({
+    Title = "GitHub playlist",
+    Desc = "Select any track below to download and play it from the repository.",
+    Image = "github",
+    ImageSize = 22,
+})
+
+for index, track in ipairs(tracks) do
+    LibraryTab:Button({
+        Title = track.title,
+        Desc = track.artist,
+        Icon = "play",
+        Callback = function()
+            selectTrack(index, true)
+        end,
+    })
+end
+
+sound.Loaded:Connect(function()
+    if isPlaying then
+        setStatus("Playing • " .. getCurrentTrack().title)
     end
-end)
-
-previousButton.Activated:Connect(function()
-    local index = currentIndex - 1
-    if index < 1 then index = #Loader.Tracks end
-    selectAndPlay(index)
-end)
-
-nextButton.Activated:Connect(function()
-    local index = currentIndex + 1
-    if index > #Loader.Tracks then index = 1 end
-    selectAndPlay(index)
 end)
 
 sound.Ended:Connect(function()
     isPlaying = false
-    playButton.Text = "PLAY"
-    status.Text = "Finished • " .. Loader.GetTrack(currentIndex).title
+    isPaused = false
+    if playButton then
+        playButton:SetTitle("Play")
+    end
+    setStatus("Finished • " .. getCurrentTrack().title)
 end)
 
-showTrack(currentIndex)
+updateTrackInfo()
+setStatus("Ready • select a track and press Play")
+
+WindUI:Notify({
+    Title = "Repository Music",
+    Content = "WindUI player loaded.",
+    Duration = 3,
+    Icon = "music",
+})
