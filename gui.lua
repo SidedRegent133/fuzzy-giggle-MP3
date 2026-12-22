@@ -4,15 +4,16 @@
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local Loader = {
     Tracks = {
-        { id = "loverboy", title = "Loverboy", artist = "From repository", assetId = "" },
-        { id = "luo-lei-douyin-remix", title = "Luo Lei (Douyin Remix) - DJ XS", artist = "From repository", assetId = "" },
-        { id = "pufferfish-harpoon", title = "Pufferfish Harpoon", artist = "TMZXZ", assetId = "" },
-        { id = "trndsttr-lucian-remix", title = "TRNDSTTR (Lucian Remix) [Best Part Only]", artist = "Black Coast", assetId = "" },
+        { id = "loverboy", title = "Loverboy", artist = "From repository", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Loverboy.mp3" },
+        { id = "luo-lei-douyin-remix", title = "Luo Lei (Douyin Remix) - DJ XS", artist = "From repository", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Luo%20Lei%20(Douyin%20Remix)%20-%20DJ%20XS%20How%20It%20Feels%20To%20Cook%20A%20Yummy%20Meal%20As%20A%20Boy(1).mp3" },
+        { id = "pufferfish-harpoon", title = "Pufferfish Harpoon", artist = "TMZXZ", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/Pufferfish%20Harpoon%20by%20TMZXZ%20Fisch.mp3" },
+        { id = "trndsttr-lucian-remix", title = "TRNDSTTR (Lucian Remix) [Best Part Only]", artist = "Black Coast", assetId = "", url = "https://raw.githubusercontent.com/SidedRegent133/fuzzy-giggle-MP3/main/SEAN%20O%27PRY%20MEME%20Black%20Coast%20-%20TRNDSTTR%20(Lucian%20Remix)%20%5BBEST%20PART%20ONLY%5D(1).mp3" },
     },
 }
 function Loader.GetTrack(index)
@@ -97,10 +98,43 @@ root.Size = UDim2.fromOffset(390, 500)
 root.BackgroundColor3 = COLORS.background
 root.Parent = screen
 
--- Allow the player window to be dragged around the screen.
-local dragDetector = Instance.new("UIDragDetector")
-dragDetector.Name = "WindowDragDetector"
-dragDetector.Parent = root
+-- Drag support for executor environments that do not implement UIDragDetector.
+root.Active = true
+local dragging = false
+local dragInput = nil
+local dragStart = nil
+local startPosition = nil
+
+root.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPosition = root.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+root.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and (input == dragInput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+        local delta = input.Position - dragStart
+        root.Position = UDim2.new(
+            startPosition.X.Scale, startPosition.X.Offset + delta.X,
+            startPosition.Y.Scale, startPosition.Y.Offset + delta.Y
+        )
+    end
+end)
 
 corner(root, 18)
 stroke(root, COLORS.border)
@@ -208,19 +242,48 @@ local function showTrack(index)
     updateSelection()
 end
 
-local function playCurrent()
-    local track = Loader.GetTrack(currentIndex)
-    local assetId = track and track.assetId or ""
-
-    if assetId == "" or assetId == "rbxassetid://0" then
-        isPlaying = false
-        playButton.Text = "PLAY"
-        status.Text = "Add a Roblox audio asset ID for this track in loader.lua"
-        return
+local function resolveTrackAsset(track)
+    if track.assetId and track.assetId ~= "" then
+        if string.find(track.assetId, "rbxassetid://", 1, true) then
+            return track.assetId
+        end
+        return "rbxassetid://" .. track.assetId
     end
 
-    if not string.find(assetId, "rbxassetid://", 1, true) then
-        assetId = "rbxassetid://" .. assetId
+    -- Optional executor-local asset bridge. GitHub MP3s cannot be used as SoundId URLs.
+    local canWrite = type(writefile) == "function"
+    local canLoad = type(getcustomasset) == "function" or type(getsynasset) == "function"
+    if not (canWrite and canLoad and type(game.HttpGet) == "function") then
+        return nil, "This environment has no local-asset bridge (writefile + getcustomasset/getsynasset)."
+    end
+
+    local filename = "repository_music_" .. track.id .. ".mp3"
+    local ok, result = pcall(function()
+        if type(isfile) ~= "function" or not isfile(filename) then
+            local bytes = game:HttpGet(track.url)
+            assert(type(bytes) == "string" and #bytes > 0, "MP3 download was empty")
+            writefile(filename, bytes)
+        end
+        if type(getcustomasset) == "function" then
+            return getcustomasset(filename)
+        end
+        return getsynasset(filename)
+    end)
+    if not ok then
+        return nil, "MP3 download/local asset failed: " .. tostring(result)
+    end
+    return result
+end
+
+local function playCurrent()
+    local track = Loader.GetTrack(currentIndex)
+    local assetId, assetError = resolveTrackAsset(track)
+
+    if not assetId then
+        isPlaying = false
+        playButton.Text = "PLAY"
+        status.Text = tostring(assetError or "Track asset unavailable")
+        return
     end
 
     if sound.SoundId ~= assetId then
