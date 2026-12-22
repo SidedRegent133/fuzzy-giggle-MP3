@@ -1,14 +1,24 @@
 --!strict
 -- gui.lua
--- Place this LocalScript beside the "loader" ModuleScript in StarterPlayerScripts.
--- Configure Roblox audio asset IDs in loader.lua before playback.
+-- Standalone GUI LocalScript payload. Configure Roblox audio asset IDs below.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-local Loader = require(script.Parent:WaitForChild("loader"))
+local Loader = {
+    Tracks = {
+        { id = "loverboy", title = "Loverboy", artist = "From repository", assetId = "" },
+        { id = "luo-lei-douyin-remix", title = "Luo Lei (Douyin Remix) - DJ XS", artist = "From repository", assetId = "" },
+        { id = "pufferfish-harpoon", title = "Pufferfish Harpoon", artist = "TMZXZ", assetId = "" },
+        { id = "trndsttr-lucian-remix", title = "TRNDSTTR (Lucian Remix) [Best Part Only]", artist = "Black Coast", assetId = "" },
+    },
+}
+function Loader.GetTrack(index)
+    return Loader.Tracks[index]
+end
+
 
 local oldGui = playerGui:FindFirstChild("RepositoryMusicPlayer")
 if oldGui then
