@@ -2,6 +2,35 @@
 -- WindUI docs: https://footagesus.github.io/treehub-web/docs/windui
 -- Audio files are downloaded from this repository and exposed as local assets by Madium.
 
+-- Remove the legacy hand-built interface left by older versions.
+local Players = game:GetService("Players")
+local SoundService = game:GetService("SoundService")
+local localPlayer = Players.LocalPlayer
+
+if localPlayer then
+    local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+    if playerGui then
+        local legacyGui = playerGui:FindFirstChild("RepositoryMusicPlayer")
+        if legacyGui then
+            legacyGui:Destroy()
+        end
+    end
+end
+
+local legacySound = SoundService:FindFirstChild("FuzzyGiggleRepositoryPlayer")
+if legacySound then
+    legacySound:Destroy()
+end
+
+-- Destroy the previous WindUI window if this script has already been run.
+local sharedEnv = type(getgenv) == "function" and getgenv() or _G
+if sharedEnv.__FuzzyGiggleWindUIWindow then
+    pcall(function()
+        sharedEnv.__FuzzyGiggleWindUIWindow:Destroy()
+    end)
+    sharedEnv.__FuzzyGiggleWindUIWindow = nil
+end
+
 local function fetchText(url)
     if type(httpget) == "function" then
         return httpget(url)
@@ -49,18 +78,26 @@ local tracks = {
 }
 
 local Window = WindUI:CreateWindow({
-    Title = "Repository Music",
+    Title = "Fuzzy Giggle MP3",
     Icon = "music",
-    Author = "Fuzzy Giggle MP3",
+    Author = "WindUI Music Player",
     Folder = "FuzzyGiggleMusic",
-    Size = UDim2.fromOffset(590, 500),
-    MinSize = Vector2.new(500, 420),
+    Size = UDim2.fromOffset(650, 520),
+    MinSize = Vector2.new(520, 440),
     Theme = "Dark",
     Transparent = true,
     Resizable = true,
-    SideBarWidth = 175,
+    NewElements = true,
+    HideSearchBar = false,
+    SideBarWidth = 190,
     ScrollBarEnabled = true,
+    Topbar = {
+        Height = 44,
+        ButtonsType = "Mac",
+    },
 })
+
+sharedEnv.__FuzzyGiggleWindUIWindow = Window
 
 local PlayerTab = Window:Tab({
     Title = "Player",
